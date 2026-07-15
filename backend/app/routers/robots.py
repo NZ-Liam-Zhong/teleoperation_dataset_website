@@ -17,6 +17,9 @@ def create_robot(payload: RobotCreate, db: Session = Depends(get_db), user: User
 
     org_id = payload.org_id if (payload.org_id and user.role == Role.superadmin) else user.org_id
 
+    if db.query(Robot).filter(Robot.org_id == org_id, Robot.name == payload.name).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "A robot with this name already exists in the org")
+
     raw_key = generate_api_key()
     robot = Robot(org_id=org_id, name=payload.name, api_key_hash=hash_api_key(raw_key))
     db.add(robot)

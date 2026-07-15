@@ -46,17 +46,19 @@ def get_current_robot(
     return robot
 
 
+def orgs_with_robot_access(db: Session, robot_id: str, owner_org_id: str) -> set:
+    """All org_ids that can view a robot's episodes: its owner org plus every
+    org it has been explicitly shared with. Single source of truth for the
+    "can org X see robot Y" question, used by the permission checks below and
+    by the websocket broadcast filter."""
+    shared = {s.org_id for s in db.query(RobotShare.org_id).filter(RobotShare.robot_id == robot_id)}
+    return {owner_org_id} | shared
+
+
 def org_can_view_robot(db: Session, org_id: str, role: Role, robot: Robot) -> bool:
     if role == Role.superadmin:
         return True
-    if robot.org_id == org_id:
-        return True
-    return (
-        db.query(RobotShare)
-        .filter(RobotShare.robot_id == robot.id, RobotShare.org_id == org_id)
-        .first()
-        is not None
-    )
+    return org_id in orgs_with_robot_access(db, robot.id, robot.org_id)
 
 
 def user_can_view_robot(db: Session, user: User, robot: Robot) -> bool:
@@ -66,14 +68,7 @@ def user_can_view_robot(db: Session, user: User, robot: Robot) -> bool:
 def user_can_view_episode(db: Session, user: User, episode: Episode) -> bool:
     if user.role == Role.superadmin:
         return True
-    if episode.org_id == user.org_id:
-        return True
-    return (
-        db.query(RobotShare)
-        .filter(RobotShare.robot_id == episode.robot_id, RobotShare.org_id == user.org_id)
-        .first()
-        is not None
-    )
+    return user.org_id in orgs_with_robot_access(db, episode.robot_id, episode.org_id)
 
 
 def visible_robot_ids_for_org(db: Session, org_id: str, role: Role) -> Optional[list]:

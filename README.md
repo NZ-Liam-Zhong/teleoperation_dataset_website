@@ -104,3 +104,12 @@ python examples/basic_usage.py
 - 机器人自助注册/在线状态心跳
 - 按 org 的用量/存储统计面板
 - 数据集导出（打包成 LeRobot 格式供训练使用）
+
+## 已知的 MVP 取舍（不是 bug，但生产前应该知道）
+
+这些是经过review后有意保留、没有修的架构级简化，代码里都有注释标注：
+
+- **前端登录态**：JWT 明文存 `localStorage`，24 小时过期后直接跳登录页，没有 refresh token。生产环境如果要提高安全性，应该换成 httpOnly cookie + refresh token 轮换。
+- **主键类型**：所有表用 `String` 存 UUID，不是 Postgres 原生 `UUID` 类型，存储/索引会稍大一点。数据量不大的情况下没影响，但迁移到原生类型需要一次性 DB migration，越早做越省事。
+- **WebSocket 推送是单进程内存广播**：见上面"生产环境要换什么"，多副本部署前必须换 Redis pub/sub。
+- **Episode 上传是幂等的，但没有自动清理机制**：机器人用同一个 `client_episode_id` 重试不会产生重复 episode，但如果一个 episode 卡在 `uploading` 状态很久（比如机器人半途断电），目前没有后台任务自动标记它为 `failed`——需要手动清理或加一个定时任务。

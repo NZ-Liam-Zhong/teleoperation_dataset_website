@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 from app.models import EpisodeStatus, Role
 
@@ -83,9 +83,13 @@ class RobotShareOut(BaseModel):
 
 # ---- episodes ----
 
+ArtifactKind = Literal["video", "data", "thumbnail", "aux"]
+
+
 class ArtifactSpec(BaseModel):
-    name: str  # e.g. "video.mp4", "data.parquet", "thumbnail.jpg"
+    name: str  # object filename, e.g. "video.mp4", "cam_wrist.mp4", "data.parquet"
     content_type: str
+    kind: ArtifactKind  # explicit role, not inferred from `name` -- see episodes.py create_episode
 
 
 class EpisodeCreate(BaseModel):
@@ -96,7 +100,12 @@ class EpisodeCreate(BaseModel):
     camera_names: Optional[List[str]] = None
     tags: Optional[List[str]] = None
     started_at: Optional[datetime] = None
-    artifacts: List[ArtifactSpec]
+    artifacts: List[ArtifactSpec] = Field(min_length=1)
+    # Idempotency token: if the robot retries this call (e.g. it never saw
+    # the response) with the same client_episode_id, the existing episode is
+    # returned instead of creating a duplicate. The SDK sends its per-recording
+    # UUID here.
+    client_episode_id: Optional[str] = None
 
 
 class EpisodeCreatedOut(BaseModel):

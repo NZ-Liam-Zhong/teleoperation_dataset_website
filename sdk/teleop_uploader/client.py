@@ -5,7 +5,11 @@ import requests
 
 
 class UploadError(Exception):
-    pass
+    """Transient failure -- retrying may succeed."""
+
+
+class ClientRequestError(UploadError):
+    """Permanent 4xx failure -- retrying will not help."""
 
 
 class TeleopClient:
@@ -25,14 +29,21 @@ class TeleopClient:
         return {"Authorization": f"Bearer {self.robot_api_key}"}
 
     def _request_with_retry(self, method: str, url: str, max_retries: int = 5, **kwargs):
+        """Retries network errors and 5xx (transient). 4xx responses are
+        permanent client errors (bad auth, bad request, not found) -- retrying
+        them just delays failure, so those raise immediately instead."""
         last_exc: Optional[Exception] = None
         for attempt in range(max_retries):
             try:
                 resp = self._session.request(method, url, timeout=self.timeout, **kwargs)
+                if 400 <= resp.status_code < 500:
+                    raise ClientRequestError(f"client error {resp.status_code}: {resp.text}")
                 if resp.status_code >= 500:
                     raise UploadError(f"server error {resp.status_code}: {resp.text}")
                 resp.raise_for_status()
                 return resp
+            except ClientRequestError:
+                raise
             except (requests.RequestException, UploadError) as exc:
                 last_exc = exc
                 if attempt < max_retries - 1:
@@ -49,6 +60,7 @@ class TeleopClient:
         camera_names: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
         started_at: Optional[str] = None,
+        client_episode_id: Optional[str] = None,
     ) -> dict:
         payload = {
             "task_name": task_name,
@@ -59,6 +71,7 @@ class TeleopClient:
             "tags": tags,
             "started_at": started_at,
             "artifacts": artifacts,
+            "client_episode_id": client_episode_id,
         }
         resp = self._request_with_retry(
             "POST", f"{self.api_url}/episodes", headers=self._headers(), json=payload

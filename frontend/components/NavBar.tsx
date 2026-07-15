@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { clearSession, getSession, Session } from "@/lib/api";
+import { useSyncExternalStore } from "react";
+import { clearSession, getServerSession, getSession, subscribeToSession } from "@/lib/api";
 
 export function NavBar() {
-  const [session] = useState<Session | null>(() => getSession());
+  // The server never sees localStorage, so the first client render must
+  // also render as if there's no session (getServerSession -> null) to
+  // avoid a hydration mismatch; useSyncExternalStore swaps in the real
+  // value right after hydration completes.
+  const session = useSyncExternalStore(subscribeToSession, getSession, getServerSession);
   const router = useRouter();
 
   function handleLogout() {

@@ -17,6 +17,8 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
     org = db.query(Organization).filter(Organization.id == user.org_id).first()
+    if not org:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "User's organization no longer exists")
     token = create_access_token(user.id, {"role": user.role.value, "org_id": user.org_id})
     return Token(access_token=token, role=user.role, org_id=user.org_id, org_name=org.name)
 

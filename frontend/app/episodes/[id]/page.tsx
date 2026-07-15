@@ -31,7 +31,7 @@ export default function EpisodeDetailPage({ params }: { params: Promise<{ id: st
       .catch(() => setError("无法加载 episode，或你没有权限查看"));
     apiFetch<ActionsResponse>(`/episodes/${id}/actions`)
       .then(setActions)
-      .catch(() => {});
+      .catch(() => setActions({ columns: [], rows: [] }));
   }, [id, router]);
 
   if (error) {

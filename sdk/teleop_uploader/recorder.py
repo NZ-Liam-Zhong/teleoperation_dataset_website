@@ -50,8 +50,12 @@ class EpisodeRecorder:
         self.tags = tags
         self.action_dim: Optional[int] = None
 
-        episode_uid = uuid.uuid4().hex
-        self._work_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix=f"episode_{episode_uid}_"))
+        # Doubles as the idempotency token sent to the backend: if finish()'s
+        # upload retries (or a later flush-pending run) call create_episode
+        # again for this same recording, the server recognizes it by this ID
+        # and returns the existing episode instead of creating a duplicate.
+        self._episode_uid = uuid.uuid4().hex
+        self._work_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix=f"episode_{self._episode_uid}_"))
         self._work_dir.mkdir(parents=True, exist_ok=True)
 
         self._writers = {}  # camera_name -> cv2.VideoWriter
@@ -79,7 +83,15 @@ class EpisodeRecorder:
                 h, w = img.shape[:2]
                 path = self._work_dir / self._video_filename(cam_name)
                 fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                self._writers[cam_name] = cv2.VideoWriter(str(path), fourcc, self.fps, (w, h))
+                writer = cv2.VideoWriter(str(path), fourcc, self.fps, (w, h))
+                if not writer.isOpened():
+                    # cv2 doesn't raise on an unsupported codec/container --
+                    # it hands back a writer whose .write() calls silently
+                    # no-op, which would otherwise produce a 0-byte "success".
+                    raise RuntimeError(
+                        f"Failed to open video writer for camera '{cam_name}' (mp4v codec unavailable?)"
+                    )
+                self._writers[cam_name] = writer
                 if self._frame_count == 0 and cam_name == self.camera_names[0]:
                     cv2.imwrite(str(self._work_dir / "thumbnail.jpg"), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
 
@@ -118,6 +130,7 @@ class EpisodeRecorder:
             "ended_at": datetime.datetime.utcnow().isoformat(),
             "num_frames": self._frame_count,
             "success": success,
+            "client_episode_id": self._episode_uid,
         }
         (self._work_dir / "meta.json").write_text(json.dumps(meta))
 
@@ -145,11 +158,12 @@ def upload_episode_dir(client: TeleopClient, work_dir: Path, meta: dict) -> str:
     artifacts = []
     video_paths = {p.name: p for p in work_dir.glob("*.mp4")}
     for filename in video_paths:
-        artifacts.append({"name": filename, "content_type": "video/mp4"})
-    artifacts.append({"name": "data.parquet", "content_type": "application/octet-stream"})
+        kind = "video" if filename == PRIMARY_VIDEO_FILENAME else "aux"
+        artifacts.append({"name": filename, "content_type": "video/mp4", "kind": kind})
+    artifacts.append({"name": "data.parquet", "content_type": "application/octet-stream", "kind": "data"})
     thumbnail_path = work_dir / "thumbnail.jpg"
     if thumbnail_path.exists():
-        artifacts.append({"name": "thumbnail.jpg", "content_type": "image/jpeg"})
+        artifacts.append({"name": "thumbnail.jpg", "content_type": "image/jpeg", "kind": "thumbnail"})
 
     created = client.create_episode(
         task_name=meta["task_name"],
@@ -160,6 +174,7 @@ def upload_episode_dir(client: TeleopClient, work_dir: Path, meta: dict) -> str:
         tags=meta.get("tags"),
         started_at=meta.get("started_at"),
         artifacts=artifacts,
+        client_episode_id=meta.get("client_episode_id"),
     )
     episode_id = created["episode_id"]
     upload_urls = created["upload_urls"]

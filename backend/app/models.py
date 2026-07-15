@@ -92,6 +92,12 @@ class Episode(Base):
     robot_id = Column(String, ForeignKey("robots.id"), nullable=False)
     org_id = Column(String, ForeignKey("organizations.id"), nullable=False)  # denormalized owning org, for fast filtering
 
+    # Client-generated idempotency token (e.g. the SDK's per-recording UUID).
+    # If a robot retries POST /episodes after a lost response, the same
+    # (robot_id, client_episode_id) resolves to the existing row instead of
+    # creating an orphaned duplicate stuck in "uploading".
+    client_episode_id = Column(String, nullable=True)
+
     task_name = Column(String, nullable=False)
     operator = Column(String, nullable=True)
     status = Column(Enum(EpisodeStatus), nullable=False, default=EpisodeStatus.uploading)
@@ -112,3 +118,5 @@ class Episode(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     robot = relationship("Robot", back_populates="episodes")
+
+    __table_args__ = (UniqueConstraint("robot_id", "client_episode_id", name="uq_episode_robot_client_id"),)

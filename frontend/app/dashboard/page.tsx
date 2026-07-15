@@ -14,22 +14,17 @@ export default function DashboardPage() {
   const [robots, setRobots] = useState<Robot[]>([]);
   const [robotId, setRobotId] = useState("");
   const [status, setStatus] = useState("");
+  const [taskNameInput, setTaskNameInput] = useState("");
   const [taskName, setTaskName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
 
-  const loadEpisodes = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (robotId) params.set("robot_id", robotId);
-    if (status) params.set("status", status);
-    if (taskName) params.set("task_name", taskName);
-    try {
-      const data = await apiFetch<EpisodeListItem[]>(`/episodes?${params.toString()}`);
-      setEpisodes(data);
-    } finally {
-      setLoading(false);
-    }
-  }, [robotId, status, taskName]);
+  // Debounce the search box so typing doesn't fire one request per keystroke.
+  useEffect(() => {
+    const t = setTimeout(() => setTaskName(taskNameInput), 300);
+    return () => clearTimeout(t);
+  }, [taskNameInput]);
 
   useEffect(() => {
     if (!getSession()) {
@@ -40,8 +35,33 @@ export default function DashboardPage() {
   }, [router]);
 
   useEffect(() => {
-    loadEpisodes();
-  }, [loadEpisodes]);
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (robotId) params.set("robot_id", robotId);
+    if (status) params.set("status", status);
+    if (taskName) params.set("task_name", taskName);
+
+    apiFetch<EpisodeListItem[]>(`/episodes?${params.toString()}`)
+      .then((data) => {
+        if (cancelled) return;
+        setEpisodes(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // apiFetch already redirects to /login on 401; anything else
+        // (network, 5xx) should be visible instead of silently rendering an
+        // empty list.
+        setError(err instanceof Error ? err.message : "加载失败");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [robotId, status, taskName]);
 
   useFeedSocket(
     useCallback(
@@ -90,8 +110,8 @@ export default function DashboardPage() {
             <option value="failed">失败</option>
           </select>
           <input
-            value={taskName}
-            onChange={(e) => setTaskName(e.target.value)}
+            value={taskNameInput}
+            onChange={(e) => setTaskNameInput(e.target.value)}
             placeholder="按任务名搜索"
             className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm placeholder:text-neutral-600"
           />
@@ -99,6 +119,8 @@ export default function DashboardPage() {
 
         {loading ? (
           <p className="text-sm text-neutral-500">加载中…</p>
+        ) : error ? (
+          <p className="text-sm text-red-400">加载失败：{error}</p>
         ) : episodes.length === 0 ? (
           <p className="text-sm text-neutral-500">还没有可见的 episode 数据。</p>
         ) : (
