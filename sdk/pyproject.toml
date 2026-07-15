@@ -1,0 +1,17 @@
+[project]
+name = "teleop-uploader"
+version = "0.1.0"
+description = "Upload SDK for robot control machines to stream teleoperation episodes to the dataset website"
+requires-python = ">=3.8"
+dependencies = [
+    "requests>=2.28",
+    "opencv-python-headless>=4.7",
+    "pyarrow>=12.0",
+]
+
+[project.scripts]
+teleop-uploader = "teleop_uploader.cli:main"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
